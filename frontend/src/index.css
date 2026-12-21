@@ -25,3 +25,11 @@
     }
   }
 }
+
+@layer base {
+  aside { background: #edf0f2; }
+  h1, h2 { letter-spacing: -0.025em; }
+  main h1, main h2 { font-family: theme('fontFamily.sans') !important; }
+  main h1 { font-size: 1.75rem !important; font-weight: 600 !important; }
+  main { overflow-wrap: anywhere; }
+}
