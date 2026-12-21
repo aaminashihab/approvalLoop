@@ -10,7 +10,7 @@ import { ExpensesView } from './views/ExpensesView';
 import { SandboxView } from './views/SandboxView';
 
 const viewFromHash = (): ViewId => {
-  const h = window.location.hash.replace(/^#/, '');
+  const h = window.location.hash.replace(/^#/, '').split('?')[0];
   return NAV.some((n) => n.id === h) ? (h as ViewId) : 'approvals';
 };
 
@@ -35,6 +35,8 @@ function connectionProblem(data: ConsoleData): { title: string; detail: string }
 
 export default function App() {
   const [view, setView] = useState<ViewId>(viewFromHash);
+  const [query, setQuery] = useState(() => window.location.hash.split('?')[1]);
+  const proposal = new URLSearchParams(query ?? '').get('proposal');
   const [hasKey, setHasKey] = useState(() => credentials.get() !== null);
   const [keyFormRequested, setKeyFormRequested] = useState(false);
   const { data, authFailed, refresh } = useConsoleData();
@@ -42,6 +44,7 @@ export default function App() {
   useEffect(() => {
     const onHash = () => {
       setView(viewFromHash());
+      setQuery(window.location.hash.split('?')[1]);
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('hashchange', onHash);
@@ -78,7 +81,7 @@ export default function App() {
       onForgetKey={forgetKey}
       connection={connectionProblem(data)}
     >
-      {view === 'approvals' && <ApprovalsView pending={data.pending} agents={data.agents} refresh={refresh} />}
+      {view === 'approvals' && <ApprovalsView key={proposal} proposal={proposal} pending={data.pending} agents={data.agents} refresh={refresh} />}
       {view === 'activity' && <ActivityView workflows={data.workflows} metrics={data.metrics} />}
       {view === 'agents' && <AgentsView agents={data.agents} />}
       {view === 'expenses' && <ExpensesView reports={data.reports} actions={data.actions} refresh={refresh} />}

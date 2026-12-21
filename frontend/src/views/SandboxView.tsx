@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { api, ApiError, errorMessage, ScenarioResult } from '../api/client';
-import { Button, Chip, Notice, SectionHeader, Tone, ViewHeader } from '../components/ui';
+import { Button, Chip, Notice, Tone, ViewHeader } from '../components/ui';
 import { formatMoney, humanize } from '../lib/format';
 
 type Kind = 'a' | 'b' | 'c';
 
-const SCENARIOS: { kind: Kind; title: string; expect: string }[] = [
-  { kind: 'a', title: 'Small refund', expect: '₹2,000 from the finance agent. Expected to run automatically.' },
-  { kind: 'b', title: 'Medium refund', expect: '₹20,000. Expected to wait in Approvals for a person.' },
-  { kind: 'c', title: 'Oversized refund', expect: '₹1,00,000. Expected to be blocked by policy.' },
+const SCENARIOS: { kind: Kind; title: string; amount: string }[] = [
+  { kind: 'a', title: 'Small refund', amount: '₹2,000' },
+  { kind: 'b', title: 'Medium refund', amount: '₹20,000' },
+  { kind: 'c', title: 'Oversized refund', amount: '₹1,00,000' },
 ];
 
 const TOOLS: { id: string; label: string; hint: string; run: () => Promise<unknown> }[] = [
@@ -24,13 +24,14 @@ const TOOLS: { id: string; label: string; hint: string; run: () => Promise<unkno
 
 const DECISION: Record<string, { label: string; tone: Tone }> = {
   allow: { label: 'Allowed', tone: 'auto' },
-  require_human_approval: { label: 'Needs a person', tone: 'review' },
+  require_human_approval: { label: 'Review required', tone: 'review' },
   deny: { label: 'Blocked', tone: 'block' },
 };
 
 const isProductionRefusal = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 export function SandboxView({ refresh }: { refresh: () => Promise<void> }) {
+  const [choice, setChoice] = useState(SCENARIOS[1]);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ title: string; data: ScenarioResult } | null>(null);
   const [note, setNote] = useState<{ tone: 'ok' | 'error'; title: string; body?: string } | null>(null);
@@ -79,7 +80,7 @@ export function SandboxView({ refresh }: { refresh: () => Promise<void> }) {
       <ViewHeader
         id="sandbox-title"
         title="Sandbox"
-        lede="Try the system with made-up data. Every control here is disabled when the server runs in production: it answers “not found” and nothing changes."
+        lede="Test a finance agent refund against the current policy. No money moves."
         sources={[]}
       />
 
@@ -92,45 +93,60 @@ export function SandboxView({ refresh }: { refresh: () => Promise<void> }) {
       )}
       {note && <div className="mt-6"><Notice tone={note.tone} title={note.title}>{note.body}</Notice></div>}
 
-      <section aria-labelledby="scenarios-title" className="mt-8">
-        <SectionHeader id="scenarios-title" title="Send a refund as the finance agent" />
-        <ul className="m-0 list-none border-t border-rule p-0">
-          {SCENARIOS.map((s) => (
-            <li key={s.kind} className="flex flex-col gap-3 border-b border-rule py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{s.title}</p>
-                <p className="text-sm text-ink-mute">{s.expect}</p>
-              </div>
-              <Button disabled={busy !== null} onClick={() => void runScenario(s.kind, s.title)} className="shrink-0 sm:w-40">
-                {busy === `scenario-${s.kind}` ? 'Sending…' : 'Send proposal'}
-              </Button>
-            </li>
+      <div className="mt-6 grid overflow-hidden rounded-lg border border-rule bg-sheet lg:grid-cols-[40%_1fr]">
+        <fieldset disabled={busy !== null || unavailable} className="min-w-0 p-5 sm:p-6">
+          <legend className="sr-only">Refund amount</legend>
+          <h2 className="mb-4 text-lg font-semibold">Refund amount</h2>
+          {SCENARIOS.map(s => (
+            <label key={s.kind} className={`mb-2 flex cursor-pointer items-center gap-3 rounded-md border p-3 ${choice.kind === s.kind ? 'border-ink bg-paper' : 'border-rule hover:bg-paper'}`}>
+              <input type="radio" name="scenario" checked={choice.kind === s.kind}
+                className="accent-ink" onChange={() => { setChoice(s); setResult(null); setNote(null); }} />
+              <span>
+                <span className="block font-semibold">{s.amount}</span>
+                <span className="text-sm text-ink-mute">{s.title}</span>
+              </span>
+            </label>
           ))}
-        </ul>
+          <Button kind="primary" className="mt-3 w-full" onClick={() => void runScenario(choice.kind, choice.title)}>
+            {busy?.startsWith('scenario-') ? 'Sending…' : 'Send proposal'}
+          </Button>
+        </fieldset>
 
-        {result && d && meta && (
-          <div role="status" className="mt-4 bg-sheet px-5 py-5">
-            <p className="text-xs text-ink-mute">Server's decision for: {result.title}</p>
-            <div className="mt-1 flex flex-wrap items-center gap-3">
-              <p className="font-serif text-2xl">{formatMoney(result.data.proposal.amount, result.data.proposal.currency)}</p>
-              <Chip tone={meta.tone}>{meta.label}</Chip>
-              {d.decision === 'allow' && executed !== undefined && (
-                <Chip tone={executed ? 'auto' : 'block'}>{executed ? 'Executed' : 'Execution failed'}</Chip>
+        <section aria-live="polite" aria-label="Policy decision" className="min-w-0 border-t border-rule p-5 sm:p-6 lg:border-l lg:border-t-0">
+          <h2 className="mb-4 text-lg font-semibold">Policy decision</h2>
+          {!result && <p className="text-sm text-ink-mute">{busy?.startsWith('scenario-') ? 'Waiting for the gateway…' : 'Send a proposal to see the checks, decision and policy version.'}</p>}
+          {result && d && meta && (
+            <div className="break-words text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="mr-1 text-2xl">{formatMoney(result.data.proposal.amount, result.data.proposal.currency)}</strong>
+                <Chip tone={meta.tone}>{meta.label}</Chip>
+                {d.decision === 'allow' && typeof executed === 'boolean' && (
+                  <Chip tone={executed ? 'auto' : 'block'}>{executed ? 'Executed' : 'Execution failed'}</Chip>
+                )}
+              </div>
+              <p className="mt-1 text-ink-mute">{result.data.proposal.target_resource_id} · {d.agent_id}</p>
+              <dl className="my-4 divide-y divide-rule border-y border-rule">
+                {Object.entries({Identity: d.identity_verified, Safety: d.safety_guardrail_passed, Validation: d.validation_passed}).map(([label, ok]) => (
+                  <div key={label} className="flex justify-between gap-2 py-2">
+                    <dt>{label}</dt>
+                    <dd className={ok ? 'text-auto' : 'text-ink-soft'}>{ok ? 'Passed' : 'Not confirmed'}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{d.reason}</p>
+              <p className="mt-2 text-xs text-ink-mute">Policy {d.policy_version}</p>
+              {d.decision === 'require_human_approval' && (
+                <a href={`#approvals?proposal=${encodeURIComponent(result.data.proposal.proposal_id)}`} className="mt-3 inline-flex min-h-touch items-center gap-2 font-semibold underline underline-offset-4">
+                  Review this refund <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </a>
               )}
             </div>
-            <p className="mt-2 max-w-prose break-words text-sm">{d.reason}</p>
-            <p className="mt-1 text-xs text-ink-mute">Policy {d.policy_version}</p>
-            {d.decision === 'require_human_approval' && (
-              <a href="#approvals" className="mt-3 inline-flex min-h-touch items-center gap-1.5 text-sm font-medium underline underline-offset-2">
-                Decide it in Approvals <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </a>
-            )}
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
-      <section aria-labelledby="tools-title" className="mt-10">
-        <SectionHeader id="tools-title" title="Test controls" />
+      <details className="mt-6">
+        <summary className="cursor-pointer py-3 font-medium">Expense and reminder tests</summary>
         <ul className="m-0 list-none border-t border-rule p-0">
           {TOOLS.map((t) => (
             <li key={t.id} className="flex flex-col gap-3 border-b border-rule py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -138,13 +154,13 @@ export function SandboxView({ refresh }: { refresh: () => Promise<void> }) {
                 <p className="text-sm font-medium">{t.label}</p>
                 <p className="text-sm text-ink-mute">{t.hint}</p>
               </div>
-              <Button disabled={busy !== null} onClick={() => void runTool(t.label, t.id, t.run)} className="shrink-0 sm:w-40">
+              <Button disabled={unavailable || busy !== null} onClick={() => void runTool(t.label, t.id, t.run)} className="shrink-0 sm:w-40">
                 {busy === t.id ? 'Running…' : 'Run'}
               </Button>
             </li>
           ))}
         </ul>
-      </section>
+      </details>
     </section>
   );
 }
