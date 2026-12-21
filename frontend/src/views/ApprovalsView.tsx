@@ -35,12 +35,13 @@ function failureTitle(e: unknown): string {
 }
 
 interface ViewProps {
+  proposal: string | null;
   pending: Source<PendingAction[]>;
   agents: Source<AgentRegistration[]>;
   refresh: () => Promise<void>;
 }
 
-export function ApprovalsView({ pending, agents, refresh }: ViewProps) {
+export function ApprovalsView({ proposal, pending, agents, refresh }: ViewProps) {
   const queue = useMemo(
     () => [...(pending.data ?? [])].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)),
     [pending.data],
@@ -51,7 +52,9 @@ export function ApprovalsView({ pending, agents, refresh }: ViewProps) {
   const topRef = useRef<HTMLElement>(null);
   const now = Date.now();
 
-  const selected = queue.find((p) => p.action_id === selectedId) ?? queue[0] ?? null;
+  const requested = queue.find(item => item.proposal.proposal_id === proposal);
+  const selected = selectedId ? queue.find(item => item.action_id === selectedId)
+    : proposal ? requested : queue[0];
 
   const select = (id: string) => {
     setSelectedId(id);
@@ -96,6 +99,13 @@ export function ApprovalsView({ pending, agents, refresh }: ViewProps) {
         sources={[pending]}
       />
 
+      {pending.data && !selected && !outcome && (proposal || selectedId) && (
+        <div className="mt-4">
+          <Notice tone="warn" title="This request is no longer in the queue.">
+            <a href="#approvals" className="underline" onClick={() => setSelectedId(null)}>View all approvals</a>
+          </Notice>
+        </div>
+      )}
       {outcome && (
         <div className="mt-6">
           <Notice tone={outcome.tone} title={outcome.title}>{outcome.body}</Notice>
@@ -198,15 +208,15 @@ function DecisionPanel({ ref_, item, agent, agentsLoaded, now, onDecide }: Panel
   };
 
   return (
-    <article ref={ref_} aria-labelledby="decision-title" className="min-w-0 scroll-mt-4 bg-sheet px-5 py-6 shadow-[0_1px_2px_rgba(23,32,46,0.08),0_8px_24px_-12px_rgba(23,32,46,0.18)] sm:px-8 sm:py-8">
+    <article ref={ref_} aria-labelledby="decision-title" className="min-w-0 scroll-mt-4 rounded-lg border border-rule bg-sheet px-5 py-6 shadow-[0_1px_2px_rgba(23,32,46,0.08),0_8px_24px_-12px_rgba(23,32,46,0.18)] sm:px-6 sm:py-5">
       <p className="text-sm text-ink-soft">
         {humanize(p.action_name)} for <span className="font-medium text-ink">{p.target_resource_id}</span>
       </p>
-      <h2 id="decision-title" className="mt-1 break-words font-serif text-5xl font-medium leading-none sm:text-6xl">
+      <h2 id="decision-title" className="mt-1 break-words font-serif text-3xl font-semibold leading-tight sm:text-4xl">
         {headline(p)}
       </h2>
 
-      <div className="mt-8">
+      <div className="mt-5">
         {band ? (
           <PolicyBand band={band} currency={p.currency} policyVersion={d.policy_version} />
         ) : (
@@ -216,7 +226,7 @@ function DecisionPanel({ ref_, item, agent, agentsLoaded, now, onDecide }: Panel
         )}
       </div>
 
-      <section aria-labelledby="reason-title" className="mt-8">
+      <section aria-labelledby="reason-title" className="mt-5">
         <h3 id="reason-title" className="text-sm font-medium text-ink-soft">Policy engine's reason</h3>
         <p className="mt-1 max-w-prose break-words text-sm">{d.reason}</p>
       </section>
@@ -250,7 +260,7 @@ function DecisionPanel({ ref_, item, agent, agentsLoaded, now, onDecide }: Panel
         <figcaption className="mt-2 text-xs text-ink-mute">Written by the agent. It has not been verified.</figcaption>
       </figure>
 
-      <div className="mt-8 border-t border-rule pt-6">
+      <div className="mt-5 border-t border-rule pt-4">
         {agentInactive && (
           <div className="mb-5">
             <Notice tone="warn" title={agent ? `${agent.name} is ${agent.status}.` : `${p.agent_id} is not in the agent registry.`}>
@@ -278,7 +288,7 @@ function DecisionPanel({ ref_, item, agent, agentsLoaded, now, onDecide }: Panel
             <Notice tone="error" title={failure.title}>{failure.body}</Notice>
           </div>
         )}
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+        <div className="sticky bottom-16 mt-3 flex flex-wrap gap-3 bg-sheet py-2 md:bottom-0">
           <Button kind="primary" disabled={busy !== null} onClick={() => void run('approve')} className="sm:min-w-[13rem]">
             <Check className="h-4 w-4" aria-hidden="true" />
             {busy === 'approve' ? 'Approving…' : 'Approve and execute'}
